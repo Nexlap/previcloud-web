@@ -509,7 +509,7 @@ export default function BetaSignupModal({
                       <div className="flex items-start gap-2.5 rounded-lg bg-amber-50 p-3 text-[11px] text-amber-800 border border-amber-200/50 mt-2">
                         <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
                         <p>
-                          <strong>Nessun vincolo:</strong> La beta è totalmente gratuita. Riceverai uno sconto fisso permanente per quando deciderai di passare alla versione pubblica.
+                          <strong>Nessun vincolo:</strong> La beta è totalmente gratuita. Come beta tester avrai vantaggi esclusivi sul passaggio alla versione pubblica.
                         </p>
                       </div>
                     </motion.div>
