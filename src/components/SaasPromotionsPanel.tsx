@@ -11,6 +11,7 @@ export default function SaasPromotionsPanel() {
   const [redemptions, setRedemptions] = useState<Record<string, unknown[]> | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [kind, setKind] = useState<'percent' | 'fixed'>('percent')
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) throw new Error('Sessione non disponibile')
@@ -37,14 +38,44 @@ export default function SaasPromotionsPanel() {
       const plans = form.getAll('plan').map(String)
       const periods = form.getAll('period').map(String)
       const duration = String(form.get('duration'))
+      const selectedKind = String(form.get('kind')) as 'percent' | 'fixed'
+      const rawValue = String(form.get('value') || '').trim()
+      let discountValue: number
+      if (selectedKind === 'fixed') {
+        const normalizedEuros = rawValue.replace(',', '.')
+        if (!/^\d+(\.\d{1,2})?$/.test(normalizedEuros)) {
+          throw new Error('Inserisci l’importo in euro, con al massimo due decimali (es. 5 oppure 5,50).')
+        }
+        discountValue = Math.round(Number(normalizedEuros) * 100)
+      } else {
+        if (!/^\d+$/.test(rawValue)) throw new Error('Inserisci una percentuale intera, da 1 a 100.')
+        discountValue = Number(rawValue)
+      }
+      if (!Number.isSafeInteger(discountValue) || discountValue <= 0) {
+        throw new Error(selectedKind === 'fixed' ? 'L’importo deve essere almeno 0,01 €.' : 'La percentuale deve essere almeno 1%.')
+      }
+      if (selectedKind === 'percent' && discountValue > 100) throw new Error('La percentuale deve essere compresa tra 1 e 100.')
+      if (selectedKind === 'fixed') {
+        const prices = { base: { monthly: 399, annual: 3830 }, pro: { monthly: 999, annual: 9590 } } as const
+        const exceedsSelectedPrice = plans.some((plan) => periods.some((period) => discountValue >= prices[plan as keyof typeof prices][period as 'monthly' | 'annual']))
+        if (exceedsSelectedPrice) {
+          throw new Error('Lo sconto deve essere inferiore al prezzo di tutte le combinazioni selezionate. Per esempio, 5 € non si applica a Base mensile: deselezionalo oppure riduci lo sconto.')
+        }
+      }
       await api('promotions', { method: 'POST', body: JSON.stringify({
-        code: String(form.get('code') || '').trim() ? String(form.get('code')).trim().toUpperCase() : undefined, discountKind: form.get('kind'), discountValue: Number(form.get('value')),
+        code: String(form.get('code') || '').trim() ? String(form.get('code')).trim().toUpperCase() : undefined, discountKind: selectedKind, discountValue,
         plans, periods, duration, durationMonths: duration === 'repeating' ? Number(form.get('durationMonths')) : null,
         expiresAt: form.get('expiresAt') ? new Date(String(form.get('expiresAt'))).toISOString() : null, maxRedemptions: form.get('maxRedemptions') ? Number(form.get('maxRedemptions')) : null,
         perUserLimit: Number(form.get('perUserLimit')),
       }) })
       formElement.reset(); await refresh()
-    } catch (e) { setError(e instanceof Error ? e.message : 'Creazione non riuscita') }
+      setKind('percent')
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Creazione non riuscita'
+      setError(message === 'DISCOUNT_EXCEEDS_PRICE'
+        ? 'Lo sconto deve essere inferiore al prezzo di tutte le combinazioni selezionate.'
+        : message)
+    }
     finally { setBusy(false) }
   }
   async function showRedemptions(promo: Promo) {
@@ -60,12 +91,21 @@ export default function SaasPromotionsPanel() {
     <p className="mt-1 text-sm text-slate-600">I codici vengono creati disabilitati e applicabili solo al Checkout Stripe Test. L'autorizzazione è verificata dal backend.</p>
     <form onSubmit={create} className="mt-4 flex flex-wrap gap-2">
       <input name="code" placeholder="CODICE (facoltativo)" className="rounded border px-3 py-2" />
-      <select name="kind" className="rounded border px-3 py-2"><option value="percent">Percentuale</option><option value="fixed">Importo centesimi</option></select>
-      <input name="value" type="number" min="1" max="9590" required placeholder="Sconto" className="w-28 rounded border px-3 py-2" />
+      <select name="kind" value={kind} onChange={(event) => setKind(event.target.value as 'percent' | 'fixed')} className="rounded border px-3 py-2">
+        <option value="percent">Sconto percentuale (%)</option><option value="fixed">Importo in euro (€)</option>
+      </select>
+      <label className="flex items-center gap-1 rounded border px-3 py-2">
+        <input name="value" type="text" inputMode={kind === 'fixed' ? 'decimal' : 'numeric'} required placeholder={kind === 'fixed' ? 'es. 5 oppure 5,50' : 'es. 20'} aria-label={kind === 'fixed' ? 'Importo sconto in euro' : 'Percentuale di sconto'} className="w-32 outline-none" />
+        <span className="text-slate-500">{kind === 'fixed' ? '€' : '%'}</span>
+      </label>
+      {kind === 'fixed' && <p className="w-full text-xs text-slate-500">Inserisci euro, non centesimi: 5 equivale a 5,00 €. L’importo deve essere inferiore al prezzo di ogni piano e periodo selezionato.</p>}
       <span className="w-full text-xs text-slate-500">Ambito</span>
       <label className="text-sm"><input type="checkbox" name="plan" value="base" defaultChecked /> Base</label><label className="text-sm"><input type="checkbox" name="plan" value="pro" defaultChecked /> Pro</label>
       <label className="text-sm"><input type="checkbox" name="period" value="monthly" defaultChecked /> Mensile</label><label className="text-sm"><input type="checkbox" name="period" value="annual" defaultChecked /> Annuale</label>
-      <input name="expiresAt" type="datetime-local" aria-label="Scadenza" className="rounded border px-3 py-2" />
+      <label className="flex flex-col gap-1 text-xs text-slate-600">Scadenza (facoltativa)
+        <input name="expiresAt" type="datetime-local" aria-label="Scadenza" className="rounded border px-3 py-2 text-sm" />
+      </label>
+      <p className="w-full text-xs text-slate-500">La scadenza limita fino a quando il codice può essere usato; non cambia la durata dello sconto scelta sotto. Se resta vuota, il codice non scade e potrai disattivarlo o revocarlo manualmente.</p>
       <input name="maxRedemptions" type="number" min="1" placeholder="Utilizzi totali illimitati" className="rounded border px-3 py-2" />
       <input name="perUserLimit" type="number" min="1" max="100" defaultValue="1" aria-label="Limite per utente" className="w-36 rounded border px-3 py-2" />
       <select name="duration" className="rounded border px-3 py-2"><option value="once">Solo primo periodo</option><option value="repeating">Numero di mesi</option><option value="forever">Ricorrente</option></select>
@@ -74,7 +114,7 @@ export default function SaasPromotionsPanel() {
     </form>
     {error && <p role="status" className="mt-3 text-sm text-rose-700">{error}</p>}
     <div className="mt-4 space-y-2">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm">
-      <span><code>{row.code}</code> · {row.discountKind === 'percent' ? `${row.discountValue}%` : `${row.discountValue} cent`} · {row.uses} utilizzi / {row.conversions} conversioni · {row.status}</span>
+      <span><code>{row.code}</code> · {row.discountKind === 'percent' ? `${row.discountValue}%` : `${(row.discountValue / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`} · {row.uses} utilizzi / {row.conversions} conversioni · {row.status}</span>
       <div className="flex gap-2"><button className="underline" onClick={() => void showRedemptions(row)}>Dettaglio utilizzi</button>{row.status === 'disabled' && <button className="underline" onClick={() => void setStatus(row.id, 'active')}>Attiva Test</button>}{row.status === 'active' && <button className="underline" onClick={() => void setStatus(row.id, 'disabled')}>Disattiva</button>}<button className="underline" onClick={() => void setStatus(row.id, 'revoked')}>Revoca</button></div>
     </div>)}</div>
     {redemptions && <div className="mt-3 rounded bg-slate-50 p-3 text-xs"><button className="mb-2 underline" onClick={() => setRedemptions(null)}>Chiudi dettagli</button>{Object.values(redemptions).flat().length ? Object.values(redemptions).flat().map((entry, index) => <pre key={index} className="overflow-auto border-t py-2">{JSON.stringify(entry, null, 2)}</pre>) : <p>Nessun utilizzo registrato.</p>}</div>}
