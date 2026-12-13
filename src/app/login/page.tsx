@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { getPostLoginPath } from '@/lib/postLogin'
 import { Mail, Lock, Eye, EyeOff, Loader2 } from 'lucide-react'
+import Link from 'next/link'
 
 /** Imposta `true` per riattivare tab e form di registrazione. */
 const BETA_REGISTRAZIONE_APERTA = false
@@ -19,6 +20,7 @@ function LoginContent() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [referralCode, setReferralCode] = useState(params.get('ref') || '')
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -27,10 +29,22 @@ function LoginContent() {
     setLoading(true)
 
     if (mode === 'register' && BETA_REGISTRAZIONE_APERTA) {
+      let claimToken: string | undefined
+      if (referralCode.trim()) {
+        const claim = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/saas/referrals/signup-claim`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, code: referralCode.trim() }), cache: 'no-store',
+        })
+        const claimResult = await claim.json().catch(() => ({}))
+        if (!claim.ok || typeof claimResult.claimToken !== 'string') {
+          setError('Codice invito non valido o non disponibile.'); setLoading(false); return
+        }
+        claimToken = claimResult.claimToken
+      }
       const { error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: `${window.location.origin}/dashboard` }
+        options: { emailRedirectTo: `${window.location.origin}/dashboard`, ...(claimToken ? { data: { pc_referral_claim_token: claimToken } } : {}) }
       })
       if (error) setError(error.message)
       else setSuccess('Controlla la tua email per confermare la registrazione.')
@@ -40,6 +54,9 @@ function LoginContent() {
       else {
         const { data: { session } } = await supabase.auth.getSession()
         if (session) {
+          await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/saas/referrals/complete-signup`, {
+            method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
+          }).catch(() => undefined)
           const redirectPath = await getPostLoginPath(
             supabase,
             params.get('next') ?? '/dashboard'
@@ -106,6 +123,12 @@ function LoginContent() {
             />
           </div>
 
+          {mode === 'register' && BETA_REGISTRAZIONE_APERTA && <input
+            value={referralCode} onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+            placeholder="Codice invito (facoltativo)" maxLength={16}
+            className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-[#F7F8FA] focus:bg-white focus:border-[#0E9F8E] outline-none"
+          />}
+
           <div className="relative">
             <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
@@ -156,6 +179,10 @@ function LoginContent() {
             </a>
           </p>
         )}
+
+        <p className="mt-4 text-center text-xs text-gray-400">
+          <Link href="/admin" className="underline underline-offset-2 hover:text-[#0E9F8E]">Accesso amministrazione</Link>
+        </p>
 
       </div>
 

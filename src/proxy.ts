@@ -1,8 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { assertLocalTestUrl } from '@/lib/localTestSafety'
 
 export async function proxy(request: NextRequest) {
+  assertLocalTestUrl(
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.PC_ENVIRONMENT ?? process.env.NEXT_PUBLIC_PC_ENVIRONMENT,
+  )
   let supabaseResponse = NextResponse.next({
     request,
   })
@@ -32,6 +37,7 @@ export async function proxy(request: NextRequest) {
 
   if (!user && (
     request.nextUrl.pathname.startsWith('/dashboard') ||
+    request.nextUrl.pathname === '/admin' || request.nextUrl.pathname.startsWith('/admin/') ||
     request.nextUrl.pathname === '/benvenuto' ||
     request.nextUrl.pathname === '/scarica'
   )) {
@@ -41,7 +47,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  if (user && request.nextUrl.pathname.startsWith('/dashboard/admin')) {
+  if (user && (request.nextUrl.pathname.startsWith('/dashboard/admin') || request.nextUrl.pathname === '/admin' || request.nextUrl.pathname.startsWith('/admin/'))) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('is_admin')
@@ -60,5 +66,5 @@ export async function proxy(request: NextRequest) {
 export { proxy as middleware }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/benvenuto', '/scarica'],
+  matcher: ['/dashboard/:path*', '/admin/:path*', '/benvenuto', '/scarica'],
 }

@@ -69,7 +69,7 @@ export function DashboardLayout({ children, nomeAzienda, activeRoute }: Props) {
 
   const displayName = nomeAzienda || 'Artigiano'
   const navItems = isAdmin
-    ? [...NAV_ITEMS, { label: 'Analytics', href: '/dashboard/admin', icon: ShieldCheck }]
+    ? [...NAV_ITEMS, { label: 'Amministrazione', href: '/admin', icon: ShieldCheck }]
     : NAV_ITEMS
 
   return (
