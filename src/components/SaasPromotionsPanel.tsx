@@ -5,6 +5,22 @@ import { supabase } from '@/lib/supabase'
 
 type Promo = { id: string; code: string; status: string; discountKind: string; discountValue: number; uses: number; conversions: number }
 type RewardConfig = { enabled: boolean; approvalState: string; kind: string | null; value: number | null; recipient: string | null; qualificationEvent: string; maxRewardsPerAccount: number; rollingWindowDays: number; expiryDays: number | null; plans: string[]; periods: string[] }
+function readableApiError(error: unknown, fallback: string) {
+  if (error instanceof TypeError || (error instanceof Error && /failed to fetch|networkerror|load failed/i.test(error.message))) {
+    return 'Non riesco a raggiungere il backend (connessione o configurazione CORS). Verifica la connessione, aggiorna la pagina e riprova.'
+  }
+  const code = error instanceof Error ? error.message : ''
+  const messages: Record<string, string> = {
+    'Sessione non disponibile': 'La sessione è scaduta. Accedi di nuovo e riprova.',
+    ADMIN_REQUIRED: 'Il tuo account non è autorizzato a gestire i codici promozionali.',
+    UNAUTHORIZED: 'La sessione è scaduta. Accedi di nuovo e riprova.',
+    INVALID_PROMOTION_STATUS: 'Stato promozione non valido. Aggiorna l’elenco e riprova.',
+    PROMOTIONS_UNAVAILABLE: 'Il servizio promozioni non è momentaneamente disponibile. Riprova tra poco.',
+    PROMOTION_NOT_FOUND: 'Il codice non è più disponibile. Aggiorna l’elenco.',
+    revoked_immutable: 'Il codice è stato revocato e non può essere riattivato.',
+  }
+  return messages[code] || (code ? `Operazione non completata: ${code}.` : fallback)
+}
 export default function SaasPromotionsPanel() {
   const [rows, setRows] = useState<Promo[]>([])
   const [reward, setReward] = useState<RewardConfig | null>(null)
@@ -15,11 +31,16 @@ export default function SaasPromotionsPanel() {
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const { data: { session } } = await supabase.auth.getSession()
     if (!session) throw new Error('Sessione non disponibile')
-    const response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/saas/admin/${path}`, {
-      ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...init?.headers }, cache: 'no-store',
-    })
+    let response: Response
+    try {
+      response = await fetch(`${process.env.NEXT_PUBLIC_BACKEND_URL}/api/saas/admin/${path}`, {
+        ...init, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...init?.headers }, cache: 'no-store',
+      })
+    } catch (error) {
+      throw new Error(readableApiError(error, 'Servizio non raggiungibile. Riprova tra poco.'))
+    }
     const payload = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(payload.code || 'Operazione non disponibile')
+    if (!response.ok) throw new Error(readableApiError(new Error(payload.code || ''), 'Operazione non disponibile'))
     return payload
   }, [])
   const refresh = useCallback(async () => {
@@ -27,7 +48,7 @@ export default function SaasPromotionsPanel() {
       const [promos, config] = await Promise.all([api('promotions'), api('referrals/reward-config')])
       setRows(promos.promotions || []); setReward(config.config || null); setError('')
     }
-    catch (e) { setError(e instanceof Error ? e.message : 'Accesso admin non disponibile') }
+    catch (e) { setError(readableApiError(e, 'Accesso admin non disponibile')) }
   }, [api])
   useEffect(() => { void refresh() }, [refresh])
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -80,11 +101,11 @@ export default function SaasPromotionsPanel() {
   }
   async function showRedemptions(promo: Promo) {
     try { const result = await api(`promotions/${promo.id}/redemptions`); setRedemptions({ [promo.id]: result.redemptions || [] }) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Utilizzi non disponibili') }
+    catch (e) { setError(readableApiError(e, 'Utilizzi non disponibili')) }
   }
   async function setStatus(id: string, status: string) {
     try { await api(`promotions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }); await refresh() }
-    catch (e) { setError(e instanceof Error ? e.message : 'Aggiornamento non riuscito') }
+    catch (e) { setError(readableApiError(e, 'Aggiornamento non riuscito')) }
   }
   return <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
     <h2 className="text-lg font-semibold">Codici promozionali (solo amministratori)</h2>
@@ -115,7 +136,7 @@ export default function SaasPromotionsPanel() {
     {error && <p role="status" className="mt-3 text-sm text-rose-700">{error}</p>}
     <div className="mt-4 space-y-2">{rows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2 text-sm">
       <span><code>{row.code}</code> · {row.discountKind === 'percent' ? `${row.discountValue}%` : `${(row.discountValue / 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`} · {row.uses} utilizzi / {row.conversions} conversioni · {row.status}</span>
-      <div className="flex gap-2"><button className="underline" onClick={() => void showRedemptions(row)}>Dettaglio utilizzi</button>{row.status === 'disabled' && <button className="underline" onClick={() => void setStatus(row.id, 'active')}>Attiva Test</button>}{row.status === 'active' && <button className="underline" onClick={() => void setStatus(row.id, 'disabled')}>Disattiva</button>}<button className="underline" onClick={() => void setStatus(row.id, 'revoked')}>Revoca</button></div>
+      <div className="flex gap-2"><button className="underline" onClick={() => void showRedemptions(row)}>Dettaglio utilizzi</button>{row.status === 'disabled' && <button className="underline" onClick={() => void setStatus(row.id, 'active')}>Attiva Test</button>}{row.status === 'active' && <button className="underline" onClick={() => void setStatus(row.id, 'disabled')}>Disattiva</button>}{row.status !== 'revoked' && <button className="underline" onClick={() => void setStatus(row.id, 'revoked')}>Revoca</button>}</div>
     </div>)}</div>
     {redemptions && <div className="mt-3 rounded bg-slate-50 p-3 text-xs"><button className="mb-2 underline" onClick={() => setRedemptions(null)}>Chiudi dettagli</button>{Object.values(redemptions).flat().length ? Object.values(redemptions).flat().map((entry, index) => <pre key={index} className="overflow-auto border-t py-2">{JSON.stringify(entry, null, 2)}</pre>) : <p>Nessun utilizzo registrato.</p>}</div>}
     <div className="mt-6 border-t pt-4"><h3 className="font-semibold">Regola referral approvata</h3>
