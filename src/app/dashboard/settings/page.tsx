@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { DashboardLayout } from '@/components/DashboardLayout'
+import AiUsageCard from '@/components/AiUsageCard'
 import { Loader2, CheckCircle2, Building2, ListChecks, MessageSquare } from 'lucide-react'
 
 export default function Settings() {
@@ -68,6 +69,8 @@ export default function Settings() {
         <h1 className="text-2xl font-bold text-brand-navy tracking-tight">Impostazioni</h1>
         <p className="text-sm text-brand-muted mt-1">Dati azienda, listino e tono usati dall&apos;AI</p>
       </div>
+
+      <AiUsageCard />
 
       <div className="bg-white border border-brand-border rounded-card-lg p-6 shadow-card mb-4">
           <div className="flex items-center gap-2.5 mb-5">

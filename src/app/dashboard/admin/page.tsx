@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { DashboardLayout } from '@/components/DashboardLayout'
+import SaasAiPanel from '@/components/SaasAiPanel'
 
 interface StatoGenerale {
   totale_utenti: number
@@ -263,7 +264,7 @@ export default function AdminDashboard() {
   const [salvandoTrial, setSalvandoTrial] = useState(false)
   const [trialSalvatoMsg, setTrialSalvatoMsg] = useState<string | null>(null)
   const [periodoGiorni, setPeriodoGiorni] = useState(7)
-  const [tabAttiva, setTabAttiva] = useState<'panoramica' | 'utenti' | 'vendite' | 'costi' | 'ticket'>('panoramica')
+  const [tabAttiva, setTabAttiva] = useState<'panoramica' | 'utenti' | 'vendite' | 'costi' | 'ticket' | 'ai'>('panoramica')
   const [modalCreaUtenteAperto, setModalCreaUtenteAperto] = useState(false)
   const [nuovoEmail, setNuovoEmail] = useState('')
   const [nuovoPassword, setNuovoPassword] = useState('')
@@ -743,6 +744,7 @@ export default function AdminDashboard() {
           { id: 'vendite', label: 'Vendite' },
           { id: 'costi', label: 'Costi AI' },
           { id: 'ticket', label: 'Ticket' },
+          { id: 'ai', label: 'Controlli AI' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
@@ -1291,6 +1293,7 @@ export default function AdminDashboard() {
             )}
           </div>
         )}
+        {tabAttiva === 'ai' && <SaasAiPanel />}
 
       </div>
 
